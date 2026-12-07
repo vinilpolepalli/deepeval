@@ -3,11 +3,20 @@ import random
 import pytest
 
 from deepeval.errors import DeepEvalError
+from deepeval.optimizer.types import OptimizationReport, PromptConfiguration
 from deepeval.optimizer.utils import (
+    build_prompt_config_snapshots,
+    get_best_prompts_from_report,
     split_goldens,
     validate_callback,
     validate_instance,
     validate_sequence_of,
+)
+from deepeval.prompt import Prompt
+from deepeval.prompt.api import (
+    PromptInterpolationType,
+    PromptMessage,
+    PromptType,
 )
 
 #################
@@ -288,3 +297,55 @@ def test_validate_sequence_of_rejects_wrong_item_type():
         in msg
     )
     assert "element at index 1 has type 'str'." in msg
+
+
+################################
+# get_best_prompts_from_report #
+################################
+
+
+def _report_for(prompt: Prompt) -> OptimizationReport:
+    configuration = PromptConfiguration.new({"__module__": prompt})
+    return OptimizationReport(
+        optimization_id="run",
+        best_id=configuration.id,
+        accepted_iterations=[],
+        pareto_scores={},
+        parents={configuration.id: None},
+        prompt_configurations=build_prompt_config_snapshots(
+            {configuration.id: configuration}
+        ),
+    )
+
+
+def test_get_best_prompts_from_report_rebuilds_text_prompt():
+    prompt = Prompt(
+        alias="qa",
+        text_template="Answer {{question}}",
+        interpolation_type=PromptInterpolationType.MUSTACHE,
+    )
+
+    best = get_best_prompts_from_report(_report_for(prompt))["__module__"]
+
+    assert best is not prompt
+    assert best.type == PromptType.TEXT
+    assert best.alias == "qa"
+    assert best.text_template == "Answer {{question}}"
+    assert best.interpolate(question="why?") == "Answer why?"
+
+
+def test_get_best_prompts_from_report_rebuilds_list_prompt():
+    prompt = Prompt(
+        messages_template=[
+            PromptMessage(role="system", content="Be brief."),
+            PromptMessage(role="user", content="{question}"),
+        ]
+    )
+
+    best = get_best_prompts_from_report(_report_for(prompt))["__module__"]
+
+    assert best.type == PromptType.LIST
+    assert [(m.role, m.content) for m in best.messages_template] == [
+        ("system", "Be brief."),
+        ("user", "{question}"),
+    ]

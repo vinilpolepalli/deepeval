@@ -177,16 +177,23 @@ def inflate_prompts_from_report(
         module_prompts: Dict[str, Prompt] = {}
 
         for module_id, module_snapshot in cfg_snapshot.prompts.items():
-            if module_snapshot.type == "TEXT":
-                module_prompts[module_id] = Prompt(
-                    text_template=module_snapshot.text_template or ""
-                )
-            else:  # "LIST"
-                messages = [
+            prompt_kwargs = {
+                "alias": module_snapshot.alias,
+                "model_settings": module_snapshot.model_settings,
+                "output_type": module_snapshot.output_type,
+                "output_schema": module_snapshot.output_schema,
+                "interpolation_type": module_snapshot.interpolation_type,
+            }
+            if module_snapshot.type == PromptType.LIST:
+                prompt_kwargs["messages_template"] = [
                     PromptMessage(role=m.role, content=m.content)
-                    for m in module_snapshot.messages or []
+                    for m in module_snapshot.messages_template or []
                 ]
-                module_prompts[module_id] = Prompt(messages_template=messages)
+            else:
+                prompt_kwargs["text_template"] = (
+                    module_snapshot.text_template or ""
+                )
+            module_prompts[module_id] = Prompt(**prompt_kwargs)
 
         inflated[cfg_id] = module_prompts
 
